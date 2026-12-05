@@ -119,6 +119,56 @@ jobs:
               "            return@evaluateJavascript\n",
           )
 
+          # 7. Sign-in on TV, three fixes:
+          #    a. Done now says so ("checking") and says why when the cookies are missing,
+          #       instead of doing nothing.
+          #    b. The page may be youtube.com's Premium page, whose web client version and
+          #       visitor id are not Music's. Never carry them into the session.
+          patch(
+              "app/src/main/java/com/music/laya/auth/YtMusicLoginScreen.kt",
+              "    val cookies = CookieManager.getInstance().getCookie(MUSIC_ORIGIN)\n"
+              "    if (cookies == null || !AuthStore.hasApiSid(cookies)) {\n"
+              "        onUnavailable()\n"
+              "        return\n"
+              "    }\n",
+              "    android.widget.Toast.makeText(view.context, \"로그인 확인 중…\", android.widget.Toast.LENGTH_SHORT).show()\n"
+              "    val cookies = CookieManager.getInstance().getCookie(MUSIC_ORIGIN)\n"
+              "    if (cookies == null || !AuthStore.hasApiSid(cookies)) {\n"
+              "        android.widget.Toast.makeText(view.context, \"로그인 쿠키가 아직 없습니다. 로그인을 마친 뒤 다시 완료를 눌러 주세요\", android.widget.Toast.LENGTH_LONG).show()\n"
+              "        onUnavailable()\n"
+              "        return\n"
+              "    }\n",
+          )
+          patch(
+              "app/src/main/java/com/music/laya/auth/YtMusicLoginScreen.kt",
+              "                visitorData = config.string(\"visitorData\"),\n"
+              "                clientVersion = config.string(\"clientVersion\"),\n",
+              "                visitorData = null,\n"
+              "                clientVersion = null,\n",
+          )
+          #    c. When the account check fails, say what failed.
+          patch(
+              "app/src/main/java/com/music/laya/ui/MainViewModel.kt",
+              "            val account = withTimeoutOrNull(20_000L) {\n"
+              "                var result = YtMusicRepository.account()\n",
+              "            var accountFailure: Throwable? = null\n"
+              "            val account = withTimeoutOrNull(20_000L) {\n"
+              "                var result = YtMusicRepository.account()\n",
+          )
+          patch(
+              "app/src/main/java/com/music/laya/ui/MainViewModel.kt",
+              "                result.getOrNull()\n"
+              "            }\n"
+              "            if (account == null) {\n"
+              "                restoreActiveSession(oldAccountId, oldProfileId)\n",
+              "                accountFailure = result.exceptionOrNull()\n"
+              "                result.getOrNull()\n"
+              "            }\n"
+              "            if (account == null) {\n"
+              "                android.widget.Toast.makeText(getApplication<android.app.Application>(), \"로그인 확인 실패: \" + (accountFailure?.message ?: \"시간 초과\"), android.widget.Toast.LENGTH_LONG).show()\n"
+              "                restoreActiveSession(oldAccountId, oldProfileId)\n",
+          )
+
           # 2. Always show the audio quality line on the TV player.
           patch(
               "tv/src/main/java/com/music/laya/ui/tv/player/TvNowPlayingParts.kt",
