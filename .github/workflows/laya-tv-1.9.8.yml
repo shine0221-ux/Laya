@@ -73,6 +73,27 @@ jobs:
               "        if (_home.value !is UiState.Success) _home.value = UiState.Success(emptyList())\n",
           )
 
+          # 4. TV Home drew the phone's Speed Dial and Artists only beside shelves,
+          #    and showed "Nothing Here Yet" whenever the shelves were empty (the
+          #    region block). Show the dials whenever they have tiles.
+          patch(
+              "tv/src/main/java/com/music/laya/ui/tv/screens/TvHomeScreen.kt",
+              "            if (state.data.isEmpty()) {\n"
+              "                TvEmptyState(",
+              "            if (state.data.isEmpty() && dials?.speedDial.isNullOrEmpty() && dials?.artists.isNullOrEmpty()) {\n"
+              "                TvEmptyState(",
+          )
+
+          # 5. TV sign-in saved the session the moment the page loaded, closing
+          #    Google's account chooser before it could be answered (the phone
+          #    waits for Done). Wait for Done on TV too, so the YouTube account
+          #    that feeds Playlists and Artists is the one that was picked.
+          patch(
+              "tv/src/main/java/com/music/laya/ui/tv/dialogs/TvDialogs.kt",
+              "onPageReady = { ready -> if (ready) capture++ },",
+              "onPageReady = { },",
+          )
+
           # 2. Always show the audio quality line on the TV player.
           patch(
               "tv/src/main/java/com/music/laya/ui/tv/player/TvNowPlayingParts.kt",
