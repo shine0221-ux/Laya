@@ -247,6 +247,28 @@ jobs:
               "            }\n",
           )
 
+          # 9. An artist opened from Home (a channel id) loaded YouTube Music's artist page, which
+          #    is region-blocked and came back empty. Where Home is blocked, or in YouTube mode
+          #    with no proxy, open the artist the way the phone does from the player: the
+          #    channel's own YouTube uploads.
+          patch(
+              "app/src/main/java/com/music/laya/ui/MainViewModel.kt",
+              "        val publicPlaylist = RegularYouTube.directPlaylistId(browseId)\n",
+              "        if (browseTypeOf(browseId, type) == BrowseType.ARTIST &&\n"
+              "            com.music.laya.data.innertube.InnertubeParser.isYouTubeChannelId(browseId) &&\n"
+              "            (_homeMusicUnavailable.value ||\n"
+              "                (com.music.laya.data.settings.IosCustomization.playbackMode.value.usesRegularYouTube &&\n"
+              "                    com.music.laya.data.Http.proxyScope == com.music.laya.data.AppProxyScope.OFF))) {\n"
+              "            openYouTubeArtist(\n"
+              "                Song(videoId = \"\", title = title, artist = title, thumbnailUrl = thumbnailUrl, artistId = browseId),\n"
+              "                browseId,\n"
+              "                title,\n"
+              "            )\n"
+              "            return\n"
+              "        }\n"
+              "        val publicPlaylist = RegularYouTube.directPlaylistId(browseId)\n",
+          )
+
           # 2. Always show the audio quality line on the TV player.
           patch(
               "tv/src/main/java/com/music/laya/ui/tv/player/TvNowPlayingParts.kt",
