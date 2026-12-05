@@ -269,6 +269,112 @@ jobs:
               "        val publicPlaylist = RegularYouTube.directPlaylistId(browseId)\n",
           )
 
+          # 10. Explore is YouTube Music's own mood and genre list, which is region-blocked. Where
+          #     it is, offer genre and mood buttons of our own; each one opens a regular YouTube
+          #     search for its name (songs, then albums), the way Home's playlists already work.
+          VM = "app/src/main/java/com/music/laya/ui/MainViewModel.kt"
+          patch(
+              VM,
+              "    private suspend fun fetchExplore() {\n",
+              "    private fun regularExploreSections(): List<MoodGenreSection> {\n"
+              "        fun button(title: String, query: String) = MoodGenre(title, \"ytsearch:\" + query, null)\n"
+              "        return listOf(\n"
+              "            MoodGenreSection(\n"
+              "                \"장르\",\n"
+              "                listOf(\n"
+              "                    button(\"K-pop\", \"K-pop 인기곡\"),\n"
+              "                    button(\"발라드\", \"발라드 명곡\"),\n"
+              "                    button(\"힙합\", \"한국 힙합 노래\"),\n"
+              "                    button(\"R&B\", \"R&B 노래\"),\n"
+              "                    button(\"인디\", \"인디 음악\"),\n"
+              "                    button(\"록\", \"록 음악 명곡\"),\n"
+              "                    button(\"재즈\", \"재즈 음악\"),\n"
+              "                    button(\"클래식\", \"클래식 음악\"),\n"
+              "                    button(\"EDM\", \"EDM 음악\"),\n"
+              "                    button(\"팝\", \"팝송 인기곡\"),\n"
+              "                    button(\"J-pop\", \"J-pop 인기곡\"),\n"
+              "                    button(\"트로트\", \"트로트 인기곡\"),\n"
+              "                ),\n"
+              "            ),\n"
+              "            MoodGenreSection(\n"
+              "                \"분위기\",\n"
+              "                listOf(\n"
+              "                    button(\"운동\", \"운동할 때 듣는 노래\"),\n"
+              "                    button(\"휴식\", \"편안한 음악\"),\n"
+              "                    button(\"집중\", \"집중 공부 음악\"),\n"
+              "                    button(\"드라이브\", \"드라이브 노래\"),\n"
+              "                    button(\"파티\", \"파티 음악\"),\n"
+              "                    button(\"새벽 감성\", \"새벽 감성 노래\"),\n"
+              "                    button(\"비 오는 날\", \"비 오는 날 듣기 좋은 노래\"),\n"
+              "                    button(\"출근길\", \"출근길 신나는 노래\"),\n"
+              "                ),\n"
+              "            ),\n"
+              "        )\n"
+              "    }\n"
+              "\n"
+              "    private suspend fun fetchExplore() {\n",
+          )
+          patch(
+              VM,
+              "                    UiState.Success(sections)\n"
+              "                }\n"
+              "            },\n"
+              "            onFailure = { UiState.Error(it.friendly()) },\n"
+              "        )\n"
+              "        _explore.value = state\n",
+              "                    UiState.Success(sections)\n"
+              "                }\n"
+              "            },\n"
+              "            onFailure = {\n"
+              "                if (it is com.music.laya.data.innertube.YouTubeMusicUnavailableException) {\n"
+              "                    UiState.Success(regularExploreSections())\n"
+              "                } else {\n"
+              "                    UiState.Error(it.friendly())\n"
+              "                }\n"
+              "            },\n"
+              "        )\n"
+              "        _explore.value = state\n"
+              "        if ((state as? UiState.Success)?.data?.firstOrNull()?.items?.firstOrNull()?.browseId?.startsWith(\"ytsearch:\") == true) return\n",
+          )
+          patch(
+              VM,
+              "    fun openMoodGenre(item: MoodGenre) {\n"
+              "        _selectedMoodGenre.value = item\n"
+              "        _moodGenreShelves.value = UiState.Loading\n",
+              "    fun openMoodGenre(item: MoodGenre) {\n"
+              "        _selectedMoodGenre.value = item\n"
+              "        _moodGenreShelves.value = UiState.Loading\n"
+              "        if (item.browseId.startsWith(\"ytsearch:\")) {\n"
+              "            viewModelScope.launch {\n"
+              "                _moodGenreShelves.value = try {\n"
+              "                    val results = RegularYouTube.search(item.browseId.removePrefix(\"ytsearch:\"))\n"
+              "                    val songs = results.mapNotNull {\n"
+              "                        (it as? com.music.laya.data.model.SearchResult.Track)?.song\n"
+              "                            ?: (it as? com.music.laya.data.model.SearchResult.TopTrack)?.song\n"
+              "                    }\n"
+              "                    val albums = results.mapNotNull { (it as? com.music.laya.data.model.SearchResult.Browse)?.item }\n"
+              "                    val shelves = mutableListOf<HomeShelf>()\n"
+              "                    if (songs.isNotEmpty()) {\n"
+              "                        shelves += HomeShelf(item.title, songs.map {\n"
+              "                            ShelfItem(it.title, it.artist, it.thumbnailUrl, it.videoId, null)\n"
+              "                        })\n"
+              "                    }\n"
+              "                    if (albums.isNotEmpty()) {\n"
+              "                        shelves += HomeShelf(item.title + \" 앨범\", albums.map {\n"
+              "                            ShelfItem(it.title, it.subtitle, it.thumbnailUrl, null, it.browseId)\n"
+              "                        })\n"
+              "                    }\n"
+              "                    if (shelves.isEmpty()) UiState.Error(text(R.string.nothing_to_explore)) else UiState.Success(shelves.toList())\n"
+              "                } catch (cancelled: CancellationException) {\n"
+              "                    throw cancelled\n"
+              "                } catch (failure: Exception) {\n"
+              "                    UiState.Error(failure.friendly())\n"
+              "                }\n"
+              "            }\n"
+              "            return\n"
+              "        }\n",
+          )
+
           # 2. Always show the audio quality line on the TV player.
           patch(
               "tv/src/main/java/com/music/laya/ui/tv/player/TvNowPlayingParts.kt",
