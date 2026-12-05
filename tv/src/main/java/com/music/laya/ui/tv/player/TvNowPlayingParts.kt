@@ -385,7 +385,7 @@ internal fun TvTransport(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                TvQualityLine(showStats = showStats, modifier = Modifier.padding(top = 6.dp))
+                TvQualityLine(showStats = true, modifier = Modifier.padding(top = 6.dp))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
                 TvTransportButton(
