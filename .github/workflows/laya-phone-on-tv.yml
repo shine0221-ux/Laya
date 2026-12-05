@@ -1,0 +1,171 @@
+name: Build Laya Phone App for TV (Korea)
+
+# The phone app (04pril/Laya, release/android-v1.9.8, pinned to one commit) made installable on
+# Android TV, so every screen of the phone's flow (sign-in, Home, Speed Dial, Sources) is the one
+# that already works on the phone. Changes:
+#   1. Appears in the TV launcher and does not require a touch screen.
+#   2. phone-on-tv/TvCursor.kt: the D-pad moves a pointer, OK taps, pushing at the screen edge scrolls.
+#   3. Starts in YouTube mode like the phone does (the app's own default turns it off on a TV).
+#   4. Sign-in keeps the session from its cookies when the page exposes no identity.
+# Output: one universal APK (32-bit and 64-bit ARM, x86_64), a debug build installable without a key.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout fork source (1.9.8)
+        uses: actions/checkout@v4
+        with:
+          repository: 04pril/Laya
+          ref: 52581636d59de9e1c0f202cfdb222bf65c38891d
+
+      - name: Checkout this repository's TV files
+        uses: actions/checkout@v4
+        with:
+          path: ci
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Apply the TV changes
+        run: |
+          cp ci/phone-on-tv/TvCursor.kt app/src/main/java/com/music/laya/TvCursor.kt
+          python3 - <<'PY'
+          import pathlib, sys
+
+          def patch(path, old, new):
+              p = pathlib.Path(path)
+              text = p.read_text(encoding="utf-8")
+              if text.count(old) != 1:
+                  sys.exit(f"PATCH FAILED: expected exactly one match in {path}, found {text.count(old)}")
+              p.write_text(text.replace(old, new), encoding="utf-8")
+              print("patched", path)
+
+          MANIFEST = "app/src/main/AndroidManifest.xml"
+
+          # 1. TV launcher entry, and no touch screen required.
+          patch(
+              MANIFEST,
+              '<uses-feature android:name="android.hardware.microphone" android:required="false" />',
+              '<uses-feature android:name="android.hardware.microphone" android:required="false" />\n'
+              '    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />\n'
+              '    <uses-feature android:name="android.software.leanback" android:required="false" />',
+          )
+          patch(
+              MANIFEST,
+              '            android:name=".MainActivity"\n'
+              '            android:exported="true"\n',
+              '            android:name=".MainActivity"\n'
+              '            android:banner="@mipmap/ic_launcher"\n'
+              '            android:exported="true"\n',
+          )
+          patch(
+              MANIFEST,
+              '            android:theme="@style/Theme.Laya">\n'
+              '            <intent-filter>\n'
+              '                <action android:name="android.intent.action.MAIN" />\n'
+              '                <!--\n'
+              '                  What makes the system call this a music app.',
+              '            android:theme="@style/Theme.Laya">\n'
+              '            <intent-filter>\n'
+              '                <action android:name="android.intent.action.MAIN" />\n'
+              '                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />\n'
+              '            </intent-filter>\n'
+              '            <intent-filter>\n'
+              '                <action android:name="android.intent.action.MAIN" />\n'
+              '                <!--\n'
+              '                  What makes the system call this a music app.',
+          )
+
+          # 2. The D-pad pointer.
+          patch(
+              "app/src/main/java/com/music/laya/MainActivity.kt",
+              "class MainActivity : AppCompatActivity() {\n"
+              "    override fun onCreate(savedInstanceState: Bundle?) {\n"
+              "        super.onCreate(savedInstanceState)\n"
+              "        enableEdgeToEdge()\n",
+              "class MainActivity : AppCompatActivity() {\n"
+              "    // Android TV has no touch screen: a pointer the D-pad moves, drawn over the window. See TvCursor.\n"
+              "    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =\n"
+              "        TvCursor.handle(this, event) || super.dispatchKeyEvent(event)\n"
+              "\n"
+              "    override fun onCreate(savedInstanceState: Bundle?) {\n"
+              "        super.onCreate(savedInstanceState)\n"
+              "        enableEdgeToEdge()\n"
+              "        window.decorView.post { TvCursor.attach(this) }\n",
+          )
+
+          # 3. YouTube mode by default on every device, TV included (Home is region-blocked in
+          #    Korea on YouTube Music without Premium).
+          patch(
+              "app/src/main/java/com/music/laya/data/settings/AppSettingsAndroid.kt",
+              "defaultRegularYouTubeOnly = context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK != android.content.res.Configuration.UI_MODE_TYPE_TELEVISION)",
+              "defaultRegularYouTubeOnly = true)",
+          )
+
+          # 4. Sign-in: when the page shows no signed-in identity (the Premium sign-up page), keep
+          #    the session from its cookies, as TV pairing does; and never carry the page's own
+          #    client version / visitor id into the session.
+          LOGIN = "app/src/main/java/com/music/laya/auth/YtMusicLoginScreen.kt"
+          patch(
+              LOGIN,
+              "            Log.w(TAG, \"confirmation requested before the page exposed a signed-in identity\")\n"
+              "            onUnavailable()\n"
+              "            return@evaluateJavascript\n",
+              "            Log.w(TAG, \"page exposed no signed-in identity; keeping the session from its cookies\")\n"
+              "            onCaptured(\n"
+              "                CapturedSession(\n"
+              "                    cookie = cookies,\n"
+              "                    youTubeCookie = CookieManager.getInstance().getCookie(\"https://www.youtube.com\"),\n"
+              "                    dataSyncId = null,\n"
+              "                    pageId = null,\n"
+              "                    authUser = null,\n"
+              "                    visitorData = null,\n"
+              "                    clientVersion = null,\n"
+              "                    loggedIn = true,\n"
+              "                ),\n"
+              "            )\n"
+              "            return@evaluateJavascript\n",
+          )
+          patch(
+              LOGIN,
+              "                visitorData = config.string(\"visitorData\"),\n"
+              "                clientVersion = config.string(\"clientVersion\"),\n",
+              "                visitorData = null,\n"
+              "                clientVersion = null,\n",
+          )
+          PY
+          git diff --stat
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x ./gradlew
+
+      - name: Build phone app debug APK (one retry for flaky downloads)
+        run: |
+          ./gradlew :app:assembleProdDebug --no-daemon \
+            || { echo "First attempt failed, retrying once"; sleep 30; ./gradlew :app:assembleProdDebug --no-daemon; }
+
+      - name: Collect the universal APK
+        run: |
+          mkdir -p out
+          ls -l app/build/outputs/apk/prod/debug/ || true
+          cp app/build/outputs/apk/prod/debug/*universal*.apk out/ 2>/dev/null \
+            || cp app/build/outputs/apk/prod/debug/*.apk out/
+          ls -l out
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: laya-phone-on-tv-apk
+          path: out/*.apk
+          if-no-files-found: error
