@@ -94,6 +94,31 @@ jobs:
               "onPageReady = { },",
           )
 
+          # 6. In Korea music.youtube.com answers a signed-in account with the
+          #    Premium sign-up page, which has no ytcfg, so Done found "no signed-in
+          #    identity" and silently did nothing. The cookies were already checked
+          #    (hasApiSid); keep the session from them, as TV pairing does.
+          patch(
+              "app/src/main/java/com/music/laya/auth/YtMusicLoginScreen.kt",
+              "            Log.w(TAG, \"confirmation requested before the page exposed a signed-in identity\")\n"
+              "            onUnavailable()\n"
+              "            return@evaluateJavascript\n",
+              "            Log.w(TAG, \"page exposed no signed-in identity; keeping the session from its cookies\")\n"
+              "            onCaptured(\n"
+              "                CapturedSession(\n"
+              "                    cookie = cookies,\n"
+              "                    youTubeCookie = CookieManager.getInstance().getCookie(\"https://www.youtube.com\"),\n"
+              "                    dataSyncId = null,\n"
+              "                    pageId = null,\n"
+              "                    authUser = null,\n"
+              "                    visitorData = null,\n"
+              "                    clientVersion = null,\n"
+              "                    loggedIn = true,\n"
+              "                ),\n"
+              "            )\n"
+              "            return@evaluateJavascript\n",
+          )
+
           # 2. Always show the audio quality line on the TV player.
           patch(
               "tv/src/main/java/com/music/laya/ui/tv/player/TvNowPlayingParts.kt",
