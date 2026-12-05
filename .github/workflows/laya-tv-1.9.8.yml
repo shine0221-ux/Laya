@@ -1,0 +1,75 @@
+name: Build Laya TV 1.9.8 (Korea)
+
+# Builds the Android TV app from the 1.9.8 fork source (04pril/Laya, branch
+# release/android-v1.9.8, pinned to one commit) with two small TV changes:
+#   1. TV starts in "YouTube" mode like the phone does, so Home is no longer
+#      an endless empty skeleton where YouTube Music's own Home is region-blocked.
+#   2. The Now Playing screen always shows the audio quality line.
+# Output: an unsigned-by-you debug APK, installable without any signing key.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-tv:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout fork source (1.9.8)
+        uses: actions/checkout@v4
+        with:
+          repository: 04pril/Laya
+          ref: 52581636d59de9e1c0f202cfdb222bf65c38891d
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Apply the TV changes
+        run: |
+          python3 - <<'PY'
+          import pathlib, sys
+
+          def patch(path, old, new):
+              p = pathlib.Path(path)
+              text = p.read_text(encoding="utf-8")
+              if text.count(old) != 1:
+                  sys.exit(f"PATCH FAILED: expected exactly one match in {path}, found {text.count(old)}")
+              p.write_text(text.replace(old, new), encoding="utf-8")
+              print("patched", path)
+
+          # 1. YouTube mode by default on every device, TV included.
+          patch(
+              "app/src/main/java/com/music/laya/data/settings/AppSettingsAndroid.kt",
+              "defaultRegularYouTubeOnly = context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK != android.content.res.Configuration.UI_MODE_TYPE_TELEVISION)",
+              "defaultRegularYouTubeOnly = true)",
+          )
+
+          # 2. Always show the audio quality line on the TV player.
+          patch(
+              "tv/src/main/java/com/music/laya/ui/tv/player/TvNowPlayingParts.kt",
+              "TvQualityLine(showStats = showStats, modifier = Modifier.padding(top = 6.dp))",
+              "TvQualityLine(showStats = true, modifier = Modifier.padding(top = 6.dp))",
+          )
+          PY
+          git diff --stat
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x ./gradlew
+
+      - name: Build TV debug APK (one retry for flaky downloads)
+        run: |
+          ./gradlew :tv:assembleProdDebug --no-daemon \
+            || { echo "First attempt failed, retrying once"; sleep 30; ./gradlew :tv:assembleProdDebug --no-daemon; }
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: laya-tv-1.9.8-korea-apk
+          path: tv/build/outputs/apk/**/*.apk
+          if-no-files-found: error
