@@ -207,6 +207,46 @@ jobs:
               "                restoreActiveSession(oldAccountId, oldProfileId)\n",
           )
 
+          # 8. The phone's WireGuard / proxy screen was in the shared code but not declared on
+          #    TV, so it could never open. Declare it (and the helper that restarts the app
+          #    after a change), and add a row for it under Settings > Account. With a proxy
+          #    set, YouTube Music's own lists (Home, Explore, Radio) load as on the phone;
+          #    "lists only" keeps the music itself on the direct connection.
+          patch(
+              "tv/src/main/AndroidManifest.xml",
+              "<!-- Music recognition (app/.../recognition/Recognition.kt): the invisible activity that asks",
+              "<activity android:name=\".proxy.AppProxySettingsActivity\" android:exported=\"false\" />\n"
+              "        <activity android:name=\".proxy.AppProxyRelaunchActivity\" android:exported=\"false\"\n"
+              "            android:process=\":proxy_relaunch\" android:excludeFromRecents=\"true\" android:noHistory=\"true\" />\n"
+              "\n"
+              "        <!-- Music recognition (app/.../recognition/Recognition.kt): the invisible activity that asks",
+          )
+          patch(
+              "tv/src/main/java/com/music/laya/ui/tv/screens/TvSettingsScreen.kt",
+              "                    onFocused = { blurb = context.getString(R.string.tv_blurb_account) },\n"
+              "                    onClick = onOpenAccount,\n"
+              "                )\n"
+              "            }\n",
+              "                    onFocused = { blurb = context.getString(R.string.tv_blurb_account) },\n"
+              "                    onClick = onOpenAccount,\n"
+              "                )\n"
+              "            }\n"
+              "            item {\n"
+              "                val proxyOn = com.music.laya.proxy.AppProxyStore.scope(context) != com.music.laya.data.AppProxyScope.OFF\n"
+              "                TvListRow(\n"
+              "                    title = \"WireGuard / 프록시\",\n"
+              "                    value = if (proxyOn) \"사용 중\" else \"꺼짐\",\n"
+              "                    onFocused = { blurb = \"한국에서 막힌 유튜브 뮤직 홈·둘러보기·라디오를 불러오려면 프록시나 WireGuard를 설정하세요. 저장하면 앱이 다시 시작됩니다.\" },\n"
+              "                    onClick = {\n"
+              "                        context.startActivity(\n"
+              "                            android.content.Intent(context, com.music.laya.proxy.AppProxySettingsActivity::class.java)\n"
+              "                                .putExtra(\"proxy_scope\", \"LISTS_ONLY\"),\n"
+              "                        )\n"
+              "                    },\n"
+              "                )\n"
+              "            }\n",
+          )
+
           # 2. Always show the audio quality line on the TV player.
           patch(
               "tv/src/main/java/com/music/laya/ui/tv/player/TvNowPlayingParts.kt",
