@@ -50,6 +50,29 @@ jobs:
               "defaultRegularYouTubeOnly = true)",
           )
 
+          # 3. Where YouTube Music's Home is region-blocked, Home showed only this
+          #    device's own listening history, which is empty on a fresh TV.
+          #    Also add the signed-in account's YouTube playlists as a shelf.
+          patch(
+              "app/src/main/java/com/music/laya/ui/MainViewModel.kt",
+              "        if (cards.isNotEmpty()) publishHomeShelves(listOf(HomeShelf(\"Recents\", cards)), prepend = true)\n"
+              "        if (_home.value !is UiState.Success) _home.value = UiState.Success(emptyList())\n",
+              "        if (cards.isNotEmpty()) publishHomeShelves(listOf(HomeShelf(\"Recents\", cards)), prepend = true)\n"
+              "        if (_signedIn.value) {\n"
+              "            val playlists = try {\n"
+              "                RegularYouTube.accountPlaylists()\n"
+              "            } catch (cancelled: CancellationException) {\n"
+              "                throw cancelled\n"
+              "            } catch (_: Exception) {\n"
+              "                emptyList()\n"
+              "            }\n"
+              "            if (playlists.isNotEmpty() && isCurrentHomeLoad(identity, generation)) {\n"
+              "                publishHomeShelves(listOf(HomeShelf(YtMusicRepository.PLAYLISTS_SHELF, playlists)))\n"
+              "            }\n"
+              "        }\n"
+              "        if (_home.value !is UiState.Success) _home.value = UiState.Success(emptyList())\n",
+          )
+
           # 2. Always show the audio quality line on the TV player.
           patch(
               "tv/src/main/java/com/music/laya/ui/tv/player/TvNowPlayingParts.kt",
