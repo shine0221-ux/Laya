@@ -30,6 +30,33 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      # One debug signing key for every build, so a new build installs over the old one and keeps
+      # the sign-in and the Tidal / Qobuz check. The key is made once, then kept in this repository's
+      # Actions cache (not in the code, not in a downloadable file). The cache is dropped after a
+      # week without a build; the next build then makes a new key and needs one uninstall.
+      - name: Restore the fixed debug signing key
+        id: debugkey
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: laya-debug-keystore-v1
+
+      - name: Create the debug signing key (first build only)
+        if: steps.debugkey.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/.android
+          rm -f ~/.android/debug.keystore
+          keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android \
+            -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 36500 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
+      - name: Keep the debug signing key for the next builds
+        if: steps.debugkey.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: laya-debug-keystore-v1
+
       - name: Apply the TV changes
         run: |
           python3 - <<'PY'
