@@ -274,203 +274,299 @@ jobs:
               "            }\n",
           )
 
-          # 9. An artist opened from Home (a channel id) loaded YouTube Music's artist page, which
-          #    is region-blocked and came back empty. Where Home is blocked, or in YouTube mode
-          #    with no proxy, open the artist the way the phone does from the player: the
-          #    channel's own YouTube uploads.
-          patch(
-              "app/src/main/java/com/music/laya/ui/MainViewModel.kt",
-              "        val publicPlaylist = RegularYouTube.directPlaylistId(browseId)\n",
-              "        if (browseTypeOf(browseId, type) == BrowseType.ARTIST &&\n"
-              "            com.music.laya.data.innertube.InnertubeParser.isYouTubeChannelId(browseId) &&\n"
-              "            (_homeMusicUnavailable.value ||\n"
-              "                (com.music.laya.data.settings.IosCustomization.playbackMode.value.usesRegularYouTube &&\n"
-              "                    com.music.laya.data.Http.proxyScope == com.music.laya.data.AppProxyScope.OFF))) {\n"
-              "            // The TV artist page finds its page by this very browse id, so the page is pushed under it\n"
-              "            // (openYouTubeArtist files it under a prefixed id the TV never looks up: endless spinner).\n"
-              "            _detailStack.value += DetailPage(browseId, title, text(R.string.artist), thumbnailUrl, UiState.Loading, BrowseType.ARTIST)\n"
-              "            viewModelScope.launch {\n"
-              "                val seed = Song(videoId = \"\", title = title, artist = title, thumbnailUrl = thumbnailUrl, artistId = browseId)\n"
-              "                var artwork: String? = null\n"
-              "                var about: String? = null\n"
-              "                val state: UiState<List<Song>> = try {\n"
-              "                    val artist = RegularYouTube.artist(seed, browseId, title)\n"
-              "                    if (artist == null) {\n"
-              "                        UiState.Error(text(R.string.youtube_artist_missing))\n"
-              "                    } else {\n"
-              "                        artwork = artist.artwork\n"
-              "                        about = artist.description\n"
-              "                        if (artist.songs.isEmpty()) UiState.Error(text(R.string.youtube_no_uploads)) else UiState.Success(artist.songs)\n"
-              "                    }\n"
-              "                } catch (cancelled: CancellationException) {\n"
-              "                    throw cancelled\n"
-              "                } catch (failure: Exception) {\n"
-              "                    UiState.Error(failure.friendly())\n"
-              "                }\n"
-              "                _detailStack.value = _detailStack.value.map {\n"
-              "                    if (it.browseId == browseId && it.songs is UiState.Loading) {\n"
-              "                        it.copy(songs = state, thumbnailUrl = artwork ?: it.thumbnailUrl, description = about)\n"
-              "                    } else {\n"
-              "                        it\n"
-              "                    }\n"
-              "                }\n"
-              "            }\n"
-              "            return\n"
-              "        }\n"
-              "        val publicPlaylist = RegularYouTube.directPlaylistId(browseId)\n",
-          )
-
-          # 10. Explore is YouTube Music's own mood and genre list, which is region-blocked. Where
-          #     it is, offer genre and mood buttons of our own. A genre button carries a few
-          #     artists (params, "name:search term|..."): each is searched in the signed-in
-          #     Tidal / Qobuz catalogues (clean titles, official covers, lossless), one shelf per
-          #     artist. A button without artists, or when no catalogue answers, opens a regular
-          #     YouTube search for its name instead. Nothing here throws: a missing artist is
-          #     skipped, a failed search is an empty one.
+          # 9. An artist opened where YouTube Music is blocked (or in YouTube mode with no proxy) used to
+          #    load YouTube Music's artist page and came back empty. Build the page instead from, in
+          #    order: Tidal / Qobuz songs by that name, the artist's YouTube channel, a YouTube search.
+          #    The page is filed under the very browse id the TV looks it up by.
           VM = "app/src/main/java/com/music/laya/ui/MainViewModel.kt"
           patch(
               VM,
-              "    private suspend fun fetchExplore() {\n",
-              "    private fun regularExploreSections(): List<MoodGenreSection> {\n"
-              "        fun button(title: String, query: String, artists: String? = null) =\n"
-              "            MoodGenre(title, \"ytsearch:\" + query, artists)\n"
-              "        return listOf(\n"
-              "            MoodGenreSection(\n"
-              "                \"장르\",\n"
-              "                listOf(\n"
-              "                    button(\"발라드\", \"발라드 명곡\", \"아이유:IU|로이킴:Roy Kim|성시경:Sung Si Kyung|박효신:Park Hyo Shin|폴킴:Paul Kim|김범수:Kim Bum Soo|나얼:Naul|이문세:Lee Moon Sae\"),\n"
-              "                    button(\"K-pop\", \"K-pop 인기곡\", \"방탄소년단:BTS|뉴진스:NewJeans|에스파:aespa|아이브:IVE|세븐틴:SEVENTEEN|블랙핑크:BLACKPINK|르세라핌:LE SSERAFIM\"),\n"
-              "                    button(\"인디\", \"인디 음악\", \"잔나비:Jannabi|10cm:10cm|혁오:HYUKOH|검정치마:The Black Skirts|새소년:SE SO NEON\"),\n"
-              "                    button(\"힙합\", \"한국 힙합 노래\", \"지코:ZICO|박재범:Jay Park|에픽하이:Epik High\"),\n"
-              "                    button(\"R&B\", \"R&B 노래\", \"크러쉬:Crush|딘:DEAN|헤이즈:Heize\"),\n"
-              "                    button(\"팝\", \"팝송 인기곡\", \"Taylor Swift|Ed Sheeran|Adele|Bruno Mars|Billie Eilish|The Weeknd|Coldplay\"),\n"
-              "                    button(\"록\", \"록 음악 명곡\", \"Queen|Oasis|Nirvana|Radiohead|Green Day\"),\n"
-              "                    button(\"재즈\", \"재즈 음악\", \"Norah Jones|Diana Krall|Chet Baker|Bill Evans\"),\n"
-              "                    button(\"J-pop\", \"J-pop 인기곡\", \"YOASOBI|요네즈 켄시:Kenshi Yonezu|Ado|Aimer\"),\n"
-              "                    button(\"트로트\", \"트로트 인기곡\", \"임영웅:Lim Young Woong|송가인:Song Ga In\"),\n"
-              "                    button(\"클래식\", \"클래식 음악\"),\n"
-              "                    button(\"EDM\", \"EDM 음악\"),\n"
-              "                ),\n"
-              "            ),\n"
-              "            MoodGenreSection(\n"
-              "                \"분위기\",\n"
-              "                listOf(\n"
-              "                    button(\"운동\", \"운동할 때 듣는 노래\"),\n"
-              "                    button(\"휴식\", \"편안한 음악\"),\n"
-              "                    button(\"집중\", \"집중 공부 음악\"),\n"
-              "                    button(\"드라이브\", \"드라이브 노래\"),\n"
-              "                    button(\"파티\", \"파티 음악\"),\n"
-              "                    button(\"새벽 감성\", \"새벽 감성 노래\"),\n"
-              "                    button(\"비 오는 날\", \"비 오는 날 듣기 좋은 노래\"),\n"
-              "                    button(\"출근길\", \"출근길 신나는 노래\"),\n"
-              "                ),\n"
-              "            ),\n"
-              "        )\n"
-              "    }\n"
-              "\n"
-              "    private suspend fun fetchExplore() {\n",
+              '''        val publicPlaylist = RegularYouTube.directPlaylistId(browseId)
+          ''',
+              '''        if (browseTypeOf(browseId, type) == BrowseType.ARTIST &&
+                      (_homeMusicUnavailable.value ||
+                          (com.music.laya.data.settings.IosCustomization.playbackMode.value.usesRegularYouTube &&
+                              com.music.laya.data.Http.proxyScope == com.music.laya.data.AppProxyScope.OFF))) {
+                      // The TV artist page finds its page by this very browse id, so the page is pushed under it
+                      // (openYouTubeArtist files it under a prefixed id the TV never looks up: endless spinner).
+                      _detailStack.value += DetailPage(browseId, title, text(R.string.artist), thumbnailUrl, UiState.Loading, BrowseType.ARTIST)
+                      viewModelScope.launch {
+                          val channelId = browseId.takeIf { com.music.laya.data.innertube.InnertubeParser.isYouTubeChannelId(it) }
+                          val seed = Song(videoId = "", title = title, artist = title, thumbnailUrl = thumbnailUrl, artistId = channelId)
+                          val name = title.trim().lowercase()
+                          var artwork: String? = null
+                          var about: String? = null
+                          val state: UiState<List<Song>> = try {
+                              // 1. Tidal / Qobuz: clean titles, official covers, lossless.
+                              var songs: List<Song> = catalogueSongs(title, 30)
+                                  .filter { it.artist.lowercase().contains(name) }
+                                  .take(25)
+                              // 2. The artist's own YouTube channel.
+                              if (songs.isEmpty()) {
+                                  val artist = try {
+                                      RegularYouTube.artist(seed, channelId, title)
+                                  } catch (cancelled: CancellationException) {
+                                      throw cancelled
+                                  } catch (_: Exception) {
+                                      null
+                                  }
+                                  if (artist != null) {
+                                      artwork = artist.artwork
+                                      about = artist.description
+                                      songs = artist.songs
+                                  }
+                              }
+                              // 3. A plain YouTube search for the name.
+                              if (songs.isEmpty()) {
+                                  val found = RegularYouTube.search(title).mapNotNull {
+                                      (it as? com.music.laya.data.model.SearchResult.Track)?.song
+                                          ?: (it as? com.music.laya.data.model.SearchResult.TopTrack)?.song
+                                  }
+                                  songs = found.filter { it.artist.lowercase().contains(name) }.ifEmpty { found }.take(20)
+                              }
+                              if (songs.isEmpty()) UiState.Error(text(R.string.youtube_no_uploads)) else UiState.Success(songs)
+                          } catch (cancelled: CancellationException) {
+                              throw cancelled
+                          } catch (failure: Exception) {
+                              UiState.Error(failure.friendly())
+                          }
+                          _detailStack.value = _detailStack.value.map {
+                              if (it.browseId == browseId && it.songs is UiState.Loading) {
+                                  it.copy(songs = state, thumbnailUrl = artwork ?: it.thumbnailUrl, description = about)
+                              } else {
+                                  it
+                              }
+                          }
+                      }
+                      return
+                  }
+                  val publicPlaylist = RegularYouTube.directPlaylistId(browseId)
+          ''',
+          )
+
+          # 10. Explore is YouTube Music's own mood and genre list, which is region-blocked. Where it is,
+          #     offer genre and mood buttons of our own. A genre button carries a pool of artists
+          #     (params, "name:search term|..."); the listener's own artists (most played here, most
+          #     liked on the account) come first and the others rotate daily, eight in all, each searched
+          #     in the signed-in Tidal / Qobuz catalogues, one shelf per artist. "내 취향" is the
+          #     listener's own top artists. A button without artists, or when no catalogue answers,
+          #     opens a regular YouTube search instead. Nothing here throws: a missing artist is skipped,
+          #     a failed search is an empty one.
+          patch(
+              VM,
+              '''    private suspend fun fetchExplore() {
+          ''',
+              '''    private var tasteCache: List<String>? = null
+
+              /** Artists the listener likes most: this device's play counts first, then the account's liked songs. */
+              private suspend fun tasteArtists(): List<String> {
+                  tasteCache?.let { return it }
+                  val played = try {
+                      com.music.laya.data.stats.ListeningStats.summary(com.music.laya.data.stats.ReplayPeriod.ALL_TIME)
+                          .artists.map { it.title }
+                  } catch (cancelled: CancellationException) {
+                      throw cancelled
+                  } catch (_: Exception) {
+                      emptyList<String>()
+                  }
+                  val liked = try {
+                      if (_signedIn.value) {
+                          RegularYouTube.accountMusicLikes(RegularYouTube.libraryAccount(), null).songs
+                              .groupingBy { it.artist }.eachCount().entries
+                              .sortedByDescending { it.value }.map { it.key }
+                      } else {
+                          emptyList<String>()
+                      }
+                  } catch (cancelled: CancellationException) {
+                      throw cancelled
+                  } catch (_: Exception) {
+                      emptyList<String>()
+                  }
+                  val names = (played + liked)
+                      .map { it.split(",", "&").first().trim() }
+                      .filter { it.isNotEmpty() }
+                      .distinct()
+                      .take(40)
+                  if (names.isNotEmpty()) tasteCache = names
+                  return names
+              }
+
+              /** [term] searched in every enabled, verified catalogue (Tidal, Qobuz), merged, one recording once. Never throws. */
+              private suspend fun catalogueSongs(term: String, limit: Int, gate: Semaphore = Semaphore(3)): List<Song> {
+                  val catalogues = SourceRegistry.searchableCatalogues()
+                  if (catalogues.isEmpty()) return emptyList()
+                  val perCatalogue = coroutineScope {
+                      catalogues.map { source ->
+                          async {
+                              gate.withPermit {
+                                  withTimeoutOrNull(10_000L) {
+                                      try {
+                                          source.search(term, limit)
+                                      } catch (cancelled: CancellationException) {
+                                          throw cancelled
+                                      } catch (_: Exception) {
+                                          emptyList<Song>()
+                                      }
+                                  }.orEmpty()
+                              }
+                          }
+                      }.map { it.await() }
+                  }
+                  return com.music.laya.data.sources.CatalogueResults.merge(perCatalogue)
+              }
+
+              private fun regularExploreSections(): List<MoodGenreSection> {
+                  fun button(title: String, query: String, artists: String? = null) =
+                      MoodGenre(title, "ytsearch:" + query, artists)
+                  return listOf(
+                      MoodGenreSection(
+                          "장르",
+                          listOf(
+                              button("내 취향", "내 취향", "@taste"),
+                              button("발라드", "발라드 명곡", "아이유:IU|로이킴:Roy Kim|성시경:Sung Si Kyung|박효신:Park Hyo Shin|폴킴:Paul Kim|김범수:Kim Bum Soo|나얼:Naul|이문세:Lee Moon Sae|이선희:Lee Sun Hee|임재범:Lim Jae Beom|김광석:Kim Kwang Seok|거미:Gummy|백지영:Baek Z Young|임창정:Lim Chang Jung|헤이즈:Heize|멜로망스:MeloMance|이무진:Lee Mujin|김동률:Kim Dong Ryul"),
+                              button("K-pop", "K-pop 인기곡", "방탄소년단:BTS|뉴진스:NewJeans|에스파:aespa|아이브:IVE|세븐틴:SEVENTEEN|블랙핑크:BLACKPINK|르세라핌:LE SSERAFIM|트와이스:TWICE|스트레이 키즈:Stray Kids|엔하이픈:ENHYPEN|있지:ITZY|레드벨벳:Red Velvet|빅뱅:BIGBANG|지드래곤:G-DRAGON|태연:TAEYEON"),
+                              button("인디", "인디 음악", "잔나비:Jannabi|10cm:10cm|혁오:HYUKOH|검정치마:The Black Skirts|새소년:SE SO NEON|데이브레이크:DAYBREAK|장기하:Jang Kiha|이랑:Lang Lee|볼빨간사춘기:BOL4|권진아:Kwon Jin Ah"),
+                              button("힙합", "한국 힙합 노래", "지코:ZICO|박재범:Jay Park|에픽하이:Epik High|조째즈:Jo Jazz|비와이:BewhY|사이먼 도미닉:Simon Dominic|그레이:GRAY|로꼬:Loco|창모:CHANGMO|빈지노:Beenzino"),
+                              button("R&B", "R&B 노래", "크러쉬:Crush|딘:DEAN|헤이즈:Heize|백예린:Yerin Baek|수란:SURAN|조이:Joy|릴러말즈:Leellamarz|박효신:Park Hyo Shin"),
+                              button("팝", "팝송 인기곡", "Taylor Swift|Ed Sheeran|Adele|Bruno Mars|Billie Eilish|The Weeknd|Coldplay|Dua Lipa|Harry Styles|Olivia Rodrigo|Sabrina Carpenter|Post Malone"),
+                              button("록", "록 음악 명곡", "Queen|Oasis|Nirvana|Radiohead|Green Day|Linkin Park|Imagine Dragons|U2"),
+                              button("재즈", "재즈 음악", "Norah Jones|Diana Krall|Chet Baker|Bill Evans|Miles Davis|Louis Armstrong"),
+                              button("J-pop", "J-pop 인기곡", "YOASOBI|요네즈 켄시:Kenshi Yonezu|Ado|Aimer|Official HIGE DANdism|Eve|Vaundy"),
+                              button("트로트", "트로트 인기곡", "임영웅:Lim Young Woong|송가인:Song Ga In|영탁:Young Tak|이찬원:Lee Chan Won|김호중:Kim Ho Joong"),
+                              button("클래식", "클래식 음악"),
+                              button("EDM", "EDM 음악"),
+                          ),
+                      ),
+                      MoodGenreSection(
+                          "분위기",
+                          listOf(
+                              button("운동", "운동할 때 듣는 노래"),
+                              button("휴식", "편안한 음악"),
+                              button("집중", "집중 공부 음악"),
+                              button("드라이브", "드라이브 노래"),
+                              button("파티", "파티 음악"),
+                              button("새벽 감성", "새벽 감성 노래"),
+                              button("비 오는 날", "비 오는 날 듣기 좋은 노래"),
+                              button("출근길", "출근길 신나는 노래"),
+                          ),
+                      ),
+                  )
+              }
+
+              private suspend fun fetchExplore() {
+          ''',
           )
           patch(
               VM,
-              "                    UiState.Success(sections)\n"
-              "                }\n"
-              "            },\n"
-              "            onFailure = { UiState.Error(it.friendly()) },\n"
-              "        )\n"
-              "        _explore.value = state\n",
-              "                    UiState.Success(sections)\n"
-              "                }\n"
-              "            },\n"
-              "            onFailure = {\n"
-              "                if (it is com.music.laya.data.innertube.YouTubeMusicUnavailableException) {\n"
-              "                    UiState.Success(regularExploreSections())\n"
-              "                } else {\n"
-              "                    UiState.Error(it.friendly())\n"
-              "                }\n"
-              "            },\n"
-              "        )\n"
-              "        _explore.value = state\n"
-              "        if ((state as? UiState.Success)?.data?.firstOrNull()?.items?.firstOrNull()?.browseId?.startsWith(\"ytsearch:\") == true) return\n",
+              '''                    UiState.Success(sections)
+                          }
+                      },
+                      onFailure = { UiState.Error(it.friendly()) },
+                  )
+                  _explore.value = state
+          ''',
+              '''                    UiState.Success(sections)
+                          }
+                      },
+                      onFailure = {
+                          if (it is com.music.laya.data.innertube.YouTubeMusicUnavailableException) {
+                              UiState.Success(regularExploreSections())
+                          } else {
+                              UiState.Error(it.friendly())
+                          }
+                      },
+                  )
+                  _explore.value = state
+                  if ((state as? UiState.Success)?.data?.firstOrNull()?.items?.firstOrNull()?.browseId?.startsWith("ytsearch:") == true) return
+          ''',
           )
           patch(
               VM,
-              "    fun openMoodGenre(item: MoodGenre) {\n"
-              "        _selectedMoodGenre.value = item\n"
-              "        _moodGenreShelves.value = UiState.Loading\n",
-              "    fun openMoodGenre(item: MoodGenre) {\n"
-              "        _selectedMoodGenre.value = item\n"
-              "        _moodGenreShelves.value = UiState.Loading\n"
-              "        if (item.browseId.startsWith(\"ytsearch:\")) {\n"
-              "            viewModelScope.launch {\n"
-              "                _moodGenreShelves.value = try {\n"
-              "                    val shelves = mutableListOf<HomeShelf>()\n"
-              "                    val catalogues = SourceRegistry.searchableCatalogues()\n"
-              "                    val artists = item.params.orEmpty().split(\"|\").mapNotNull { entry ->\n"
-              "                        val parts = entry.split(\":\", limit = 2)\n"
-              "                        val name = parts[0].trim()\n"
-              "                        if (name.isEmpty()) null else name to (parts.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() } ?: name)\n"
-              "                    }.take(8)\n"
-              "                    if (catalogues.isNotEmpty() && artists.isNotEmpty()) {\n"
-              "                        val gate = Semaphore(3)\n"
-              "                        val found = coroutineScope {\n"
-              "                            artists.map { (display, term) ->\n"
-              "                                async {\n"
-              "                                    val perCatalogue = catalogues.map { source ->\n"
-              "                                        async {\n"
-              "                                            gate.withPermit {\n"
-              "                                                withTimeoutOrNull(10_000L) {\n"
-              "                                                    try {\n"
-              "                                                        source.search(term, 12)\n"
-              "                                                    } catch (cancelled: CancellationException) {\n"
-              "                                                        throw cancelled\n"
-              "                                                    } catch (_: Exception) {\n"
-              "                                                        emptyList<Song>()\n"
-              "                                                    }\n"
-              "                                                }.orEmpty()\n"
-              "                                            }\n"
-              "                                        }\n"
-              "                                    }.map { it.await() }\n"
-              "                                    val names = listOf(display, term).map { it.lowercase() }\n"
-              "                                    val songs = com.music.laya.data.sources.CatalogueResults.merge(perCatalogue)\n"
-              "                                        .filter { song -> names.any { name -> song.artist.lowercase().contains(name) } }\n"
-              "                                        .take(10)\n"
-              "                                    display to songs\n"
-              "                                }\n"
-              "                            }.map { it.await() }\n"
-              "                        }\n"
-              "                        found.filter { it.second.isNotEmpty() }.forEach { (display, songs) ->\n"
-              "                            shelves += HomeShelf(display, songs.map {\n"
-              "                                ShelfItem(it.title, it.artist, it.thumbnailUrl, it.videoId, null)\n"
-              "                            })\n"
-              "                        }\n"
-              "                    }\n"
-              "                    if (shelves.isEmpty()) {\n"
-              "                        val results = RegularYouTube.search(item.browseId.removePrefix(\"ytsearch:\"))\n"
-              "                        val songs = results.mapNotNull {\n"
-              "                            (it as? com.music.laya.data.model.SearchResult.Track)?.song\n"
-              "                                ?: (it as? com.music.laya.data.model.SearchResult.TopTrack)?.song\n"
-              "                        }\n"
-              "                        val albums = results.mapNotNull { (it as? com.music.laya.data.model.SearchResult.Browse)?.item }\n"
-              "                        if (songs.isNotEmpty()) {\n"
-              "                            shelves += HomeShelf(item.title, songs.map {\n"
-              "                                ShelfItem(it.title, it.artist, it.thumbnailUrl, it.videoId, null)\n"
-              "                            })\n"
-              "                        }\n"
-              "                        if (albums.isNotEmpty()) {\n"
-              "                            shelves += HomeShelf(item.title + \" 앨범\", albums.map {\n"
-              "                                ShelfItem(it.title, it.subtitle, it.thumbnailUrl, null, it.browseId)\n"
-              "                            })\n"
-              "                        }\n"
-              "                    }\n"
-              "                    if (shelves.isEmpty()) UiState.Error(text(R.string.nothing_to_explore)) else UiState.Success(shelves.toList())\n"
-              "                } catch (cancelled: CancellationException) {\n"
-              "                    throw cancelled\n"
-              "                } catch (failure: Exception) {\n"
-              "                    UiState.Error(failure.friendly())\n"
-              "                }\n"
-              "            }\n"
-              "            return\n"
-              "        }\n",
+              '''    fun openMoodGenre(item: MoodGenre) {
+                  _selectedMoodGenre.value = item
+                  _moodGenreShelves.value = UiState.Loading
+          ''',
+              '''    fun openMoodGenre(item: MoodGenre) {
+                  _selectedMoodGenre.value = item
+                  _moodGenreShelves.value = UiState.Loading
+                  if (item.browseId.startsWith("ytsearch:")) {
+                      viewModelScope.launch {
+                          _moodGenreShelves.value = try {
+                              val shelves = mutableListOf<HomeShelf>()
+                              val taste: List<String> = tasteArtists().map { it.lowercase() }
+                              val pool: List<Pair<String, String>> = if (item.params == "@taste") {
+                                  tasteArtists().take(8).map { it to it }
+                              } else {
+                                  item.params.orEmpty().split("|").mapNotNull { entry ->
+                                      val parts = entry.split(":", limit = 2)
+                                      val name = parts[0].trim()
+                                      if (name.isEmpty()) null else name to (parts.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() } ?: name)
+                                  }
+                              }
+                              if (item.params == "@taste" && pool.isEmpty()) {
+                                  UiState.Error("좋아요 곡이나 재생 기록이 아직 없어요. 곡을 좋아요 하거나 들으면 여기에 취향대로 채워져요.")
+                              } else {
+                                  if (pool.isNotEmpty() && SourceRegistry.searchableCatalogues().isNotEmpty()) {
+                                      // The listener's own artists first (most played / most liked), the rest rotating daily.
+                                      fun rank(artist: Pair<String, String>): Int {
+                                          val names = listOf(artist.first.lowercase(), artist.second.lowercase())
+                                          val at = taste.indexOfFirst { liked ->
+                                              liked.length >= 2 && names.any { it.length >= 2 && (liked.contains(it) || it.contains(liked)) }
+                                          }
+                                          return if (at < 0) Int.MAX_VALUE else at
+                                      }
+                                      val day = (System.currentTimeMillis() / 86_400_000L).toInt()
+                                      val chosen = pool.withIndex()
+                                          .sortedWith(compareBy<IndexedValue<Pair<String, String>>>({ rank(it.value) }, { (it.index + day) % pool.size }))
+                                          .map { it.value }
+                                          .take(8)
+                                      val gate = Semaphore(3)
+                                      val found = coroutineScope {
+                                          chosen.map { (display, term) ->
+                                              async {
+                                                  val names = listOf(display, term).map { it.lowercase() }
+                                                  val songs = catalogueSongs(term, 12, gate)
+                                                      .filter { song -> names.any { name -> song.artist.lowercase().contains(name) } }
+                                                      .take(10)
+                                                  display to songs
+                                              }
+                                          }.map { it.await() }
+                                      }
+                                      found.filter { it.second.isNotEmpty() }.forEach { (display, songs) ->
+                                          shelves += HomeShelf(display, songs.map {
+                                              ShelfItem(it.title, it.artist, it.thumbnailUrl, it.videoId, null)
+                                          })
+                                      }
+                                  }
+                                  if (shelves.isEmpty()) {
+                                      val results = RegularYouTube.search(item.browseId.removePrefix("ytsearch:"))
+                                      val songs = results.mapNotNull {
+                                          (it as? com.music.laya.data.model.SearchResult.Track)?.song
+                                              ?: (it as? com.music.laya.data.model.SearchResult.TopTrack)?.song
+                                      }
+                                      val albums = results.mapNotNull { (it as? com.music.laya.data.model.SearchResult.Browse)?.item }
+                                      if (songs.isNotEmpty()) {
+                                          shelves += HomeShelf(item.title, songs.map {
+                                              ShelfItem(it.title, it.artist, it.thumbnailUrl, it.videoId, null)
+                                          })
+                                      }
+                                      if (albums.isNotEmpty()) {
+                                          shelves += HomeShelf(item.title + " 앨범", albums.map {
+                                              ShelfItem(it.title, it.subtitle, it.thumbnailUrl, null, it.browseId)
+                                          })
+                                      }
+                                  }
+                                  if (shelves.isEmpty()) UiState.Error(text(R.string.nothing_to_explore)) else UiState.Success(shelves.toList())
+                              }
+                          } catch (cancelled: CancellationException) {
+                              throw cancelled
+                          } catch (failure: Exception) {
+                              UiState.Error(failure.friendly())
+                          }
+                      }
+                      return
+                  }
+          ''',
           )
 
           # 2. Always show the audio quality line on the TV player.
