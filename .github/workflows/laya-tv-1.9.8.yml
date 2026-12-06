@@ -301,6 +301,16 @@ jobs:
                               var songs: List<Song> = catalogueSongs(title, 30)
                                   .filter { it.artist.lowercase().contains(name) }
                                   .take(25)
+                              // The catalogues often file a Korean artist under the English name: look it up and search that.
+                              if (songs.isEmpty() && SourceRegistry.searchableCatalogues().isNotEmpty()) {
+                                  for (english in englishNames(title).take(2)) {
+                                      val englishKey = english.lowercase()
+                                      songs = catalogueSongs(english, 30)
+                                          .filter { it.artist.lowercase().contains(englishKey) }
+                                          .take(25)
+                                      if (songs.isNotEmpty()) break
+                                  }
+                              }
                               // 2. The artist's own YouTube channel.
                               if (songs.isEmpty()) {
                                   val artist = try {
@@ -415,6 +425,85 @@ jobs:
                   return com.music.laya.data.sources.CatalogueResults.merge(perCatalogue)
               }
 
+              private val aliasCache = ConcurrentHashMap<String, List<String>>()
+              private val aliasMutex = kotlinx.coroutines.sync.Mutex()
+              private var aliasLastCall = 0L
+              private var aliasDownUntil = 0L
+
+              /**
+               * The Latin-script names MusicBrainz lists for a Korean artist name, best first (for example
+               * 조째즈: ZO ZAZZ), for catalogues that file the artist under them. Only names with Hangul are
+               * looked up; at most one request a second, as MusicBrainz asks; each answer is remembered;
+               * an unreachable service is left alone for five minutes. Never throws: no answer is an empty list.
+               */
+              private suspend fun englishNames(name: String): List<String> {
+                  val key = name.trim()
+                  if (key.isEmpty() || key.none { it.code in 0xAC00..0xD7A3 }) return emptyList()
+                  aliasCache[key]?.let { return it }
+                  if (System.currentTimeMillis() < aliasDownUntil) return emptyList()
+                  aliasMutex.lock()
+                  try {
+                      aliasCache[key]?.let { return it }
+                      if (System.currentTimeMillis() < aliasDownUntil) return emptyList()
+                      val wait = 1_100L - (System.currentTimeMillis() - aliasLastCall)
+                      if (wait > 0) delay(wait)
+                      aliasLastCall = System.currentTimeMillis()
+                      val found: List<String>? = withTimeoutOrNull(9_000L) {
+                          kotlinx.coroutines.withContext(Dispatchers.IO) { musicBrainzNames(key) }
+                      }
+                      if (found == null) {
+                          aliasDownUntil = System.currentTimeMillis() + 300_000L
+                          return emptyList()
+                      }
+                      aliasCache[key] = found
+                      return found
+                  } finally {
+                      aliasMutex.unlock()
+                  }
+              }
+
+              /** One MusicBrainz artist search for [key]: its Latin names when an artist of exactly that name is found, null when the lookup failed. */
+              private fun musicBrainzNames(key: String): List<String>? {
+                  try {
+                      val url = java.net.URL("https://musicbrainz.org/ws/2/artist/?fmt=json&limit=8&query=" + java.net.URLEncoder.encode(key, "UTF-8"))
+                      val connection = url.openConnection() as java.net.HttpURLConnection
+                      try {
+                          connection.connectTimeout = 6_000
+                          connection.readTimeout = 6_000
+                          connection.setRequestProperty("User-Agent", "LayaTV/1.9.8 (personal Android TV build)")
+                          connection.setRequestProperty("Accept", "application/json")
+                          if (connection.responseCode != 200) return null
+                          val body = connection.inputStream.bufferedReader().use { it.readText() }
+                          val root = kotlinx.serialization.json.Json.parseToJsonElement(body) as? kotlinx.serialization.json.JsonObject ?: return null
+                          val artists = root["artists"] as? kotlinx.serialization.json.JsonArray ?: return null
+                          fun jsonText(element: kotlinx.serialization.json.JsonElement?): String? =
+                              (element as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
+                          fun latin(s: String): Boolean =
+                              s.none { it.code in 0xAC00..0xD7A3 } && s.any { it in 'a'..'z' || it in 'A'..'Z' }
+                          val wanted = key.lowercase()
+                          for (entry in artists) {
+                              val artist = entry as? kotlinx.serialization.json.JsonObject ?: continue
+                              val aliases = (artist["aliases"] as? kotlinx.serialization.json.JsonArray).orEmpty()
+                                  .mapNotNull { it as? kotlinx.serialization.json.JsonObject }
+                              val own = listOfNotNull(jsonText(artist["name"])) + aliases.mapNotNull { jsonText(it["name"]) }
+                              // Only the artist whose own name or alias is exactly the one asked for: no look-alike hits.
+                              if (own.none { it.trim().lowercase() == wanted }) continue
+                              val aliasNames = aliases.sortedByDescending { jsonText(it["locale"]) == "en" }.mapNotNull { jsonText(it["name"]) }
+                              return (listOfNotNull(jsonText(artist["name"])) + aliasNames)
+                                  .map { it.trim() }
+                                  .filter { latin(it) }
+                                  .distinctBy { it.lowercase() }
+                                  .take(3)
+                          }
+                          return emptyList()
+                      } finally {
+                          connection.disconnect()
+                      }
+                  } catch (_: Exception) {
+                      return null
+                  }
+              }
+
               private fun regularExploreSections(): List<MoodGenreSection> {
                   fun button(title: String, query: String, artists: String? = null) =
                       MoodGenre(title, "ytsearch:" + query, artists)
@@ -426,7 +515,7 @@ jobs:
                               button("발라드", "발라드 명곡", "아이유:IU|로이킴:Roy Kim|성시경:Sung Si Kyung|박효신:Park Hyo Shin|폴킴:Paul Kim|김범수:Kim Bum Soo|나얼:Naul|이문세:Lee Moon Sae|이선희:Lee Sun Hee|임재범:Lim Jae Beom|김광석:Kim Kwang Seok|거미:Gummy|백지영:Baek Z Young|임창정:Lim Chang Jung|헤이즈:Heize|멜로망스:MeloMance|이무진:Lee Mujin|김동률:Kim Dong Ryul"),
                               button("K-pop", "K-pop 인기곡", "방탄소년단:BTS|뉴진스:NewJeans|에스파:aespa|아이브:IVE|세븐틴:SEVENTEEN|블랙핑크:BLACKPINK|르세라핌:LE SSERAFIM|트와이스:TWICE|스트레이 키즈:Stray Kids|엔하이픈:ENHYPEN|있지:ITZY|레드벨벳:Red Velvet|빅뱅:BIGBANG|지드래곤:G-DRAGON|태연:TAEYEON"),
                               button("인디", "인디 음악", "잔나비:Jannabi|10cm:10cm|혁오:HYUKOH|검정치마:The Black Skirts|새소년:SE SO NEON|데이브레이크:DAYBREAK|장기하:Jang Kiha|이랑:Lang Lee|볼빨간사춘기:BOL4|권진아:Kwon Jin Ah"),
-                              button("힙합", "한국 힙합 노래", "지코:ZICO|박재범:Jay Park|에픽하이:Epik High|조째즈:Jo Jazz|비와이:BewhY|사이먼 도미닉:Simon Dominic|그레이:GRAY|로꼬:Loco|창모:CHANGMO|빈지노:Beenzino"),
+                              button("힙합", "한국 힙합 노래", "지코:ZICO|박재범:Jay Park|에픽하이:Epik High|조째즈:ZO ZAZZ|비와이:BewhY|사이먼 도미닉:Simon Dominic|그레이:GRAY|로꼬:Loco|창모:CHANGMO|빈지노:Beenzino"),
                               button("R&B", "R&B 노래", "크러쉬:Crush|딘:DEAN|헤이즈:Heize|백예린:Yerin Baek|수란:SURAN|조이:Joy|릴러말즈:Leellamarz|박효신:Park Hyo Shin"),
                               button("팝", "팝송 인기곡", "Taylor Swift|Ed Sheeran|Adele|Bruno Mars|Billie Eilish|The Weeknd|Coldplay|Dua Lipa|Harry Styles|Olivia Rodrigo|Sabrina Carpenter|Post Malone"),
                               button("록", "록 음악 명곡", "Queen|Oasis|Nirvana|Radiohead|Green Day|Linkin Park|Imagine Dragons|U2"),
@@ -525,9 +614,19 @@ jobs:
                                           chosen.map { (display, term) ->
                                               async {
                                                   val names = listOf(display, term).map { it.lowercase() }
-                                                  val songs = catalogueSongs(term, 12, gate)
+                                                  var songs = catalogueSongs(term, 12, gate)
                                                       .filter { song -> names.any { name -> song.artist.lowercase().contains(name) } }
                                                       .take(10)
+                                                  // A Korean name alone (the listener's own artists) that the catalogues do not know: try its English name.
+                                                  if (songs.isEmpty() && display == term) {
+                                                      for (english in englishNames(display).take(2)) {
+                                                          val englishKey = english.lowercase()
+                                                          songs = catalogueSongs(english, 12, gate)
+                                                              .filter { song -> song.artist.lowercase().contains(englishKey) }
+                                                              .take(10)
+                                                          if (songs.isNotEmpty()) break
+                                                      }
+                                                  }
                                                   display to songs
                                               }
                                           }.map { it.await() }
